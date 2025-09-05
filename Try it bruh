@@ -1,0 +1,181 @@
+--[[ 
+  No-Clip Wall ESP (LocalScript)
+  - Highlights parts you can walk through (CanCollide == false)
+  - Live updates as parts change
+  - Toggle with the H key
+]]
+
+loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-Delta-keyboard-49109"))()
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+
+local localPlayer = Players.LocalPlayer
+local character = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+
+-- Folder in CoreGui to hold highlight objects
+local ESP_FOLDER_NAME = "NoClipESP"
+local espFolder = CoreGui:FindFirstChild(ESP_FOLDER_NAME) or Instance.new("Folder")
+espFolder.Name = ESP_FOLDER_NAME
+espFolder.Parent = CoreGui
+
+-- Settings
+local ENABLED = true
+local TOGGLE_KEY = Enum.KeyCode.H
+
+-- Filters
+local function isWallPart(part: Instance)
+	if not part:IsA("BasePart") then return false end
+	if part.Transparency >= 1 then return false end               -- ignore fully invisible
+	if not part.CanCollide then
+		-- Heuristic: looks like a wall? (tall & thin-ish). Not required, but helps reduce clutter
+		local size = part.Size
+		local largest = math.max(size.X, size.Y, size.Z)
+		local smallest = math.min(size.X, size.Y, size.Z)
+		-- If it's reasonably large and not just a tiny detail
+		if largest >= 4 and smallest <= largest * 0.5 then
+			return true
+		end
+		-- Fallback: any non-collidable visible part
+		return true
+	end
+	return false
+end
+
+-- Keep track of highlights per part
+local highlights = {} :: {[BasePart]: Highlight}
+
+local function createHighlight(forPart: BasePart)
+	if highlights[forPart] and highlights[forPart].Parent then return end
+
+	local h = Instance.new("Highlight")
+	h.Adornee = forPart
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	h.FillColor = Color3.fromRGB(0, 255, 140)
+	h.FillTransparency = 0.8
+	h.OutlineTransparency = 0
+	h.OutlineColor = Color3.fromRGB(0, 0, 0)
+	h.Name = "NoClipWallHighlight"
+	h.Parent = espFolder
+	highlights[forPart] = h
+end
+
+local function removeHighlight(forPart: BasePart)
+	local h = highlights[forPart]
+	if h then
+		h:Destroy()
+		highlights[forPart] = nil
+	end
+end
+
+local function partIsInCharacter(part: Instance)
+	return part:IsDescendantOf(character)
+end
+
+local function shouldHighlight(part: Instance)
+	if not part:IsA("BasePart") then return false end
+	if partIsInCharacter(part) then return false end
+	if not part:IsDescendantOf(workspace) then return false end
+	return isWallPart(part)
+end
+
+local function updatePart(part: Instance)
+	if not part:IsA("BasePart") then return end
+	if ENABLED and shouldHighlight(part) then
+		createHighlight(part)
+	else
+		removeHighlight(part)
+	end
+end
+
+-- Scan all existing parts
+local function initialScan()
+	for _, inst in ipairs(workspace:GetDescendants()) do
+		if inst:IsA("BasePart") then
+			updatePart(inst)
+		end
+	end
+end
+
+-- Listen for new parts / removed parts
+workspace.DescendantAdded:Connect(function(inst)
+	if inst:IsA("BasePart") then
+		-- slight defer so Size/props settle
+		task.defer(function()
+			updatePart(inst)
+			-- Watch property changes relevant to the filter
+			inst:GetPropertyChangedSignal("Transparency"):Connect(function()
+				updatePart(inst)
+			end)
+			inst:GetPropertyChangedSignal("CanCollide"):Connect(function()
+				updatePart(inst)
+			end)
+			inst:GetPropertyChangedSignal("Size"):Connect(function()
+				updatePart(inst)
+			end)
+			inst.AncestryChanged:Connect(function()
+				updatePart(inst)
+			end)
+		end)
+	end
+end)
+
+-- Also react when character respawns
+localPlayer.CharacterAdded:Connect(function(newChar)
+	character = newChar
+	task.wait(0.5)
+	-- Refresh highlights to avoid highlighting own character parts
+	for part, _ in pairs(highlights) do
+		updatePart(part)
+	end
+end)
+
+-- Periodic light sweep to catch edge cases
+RunService.Stepped:Connect(function()
+	if not ENABLED then return end
+	for part, h in pairs(highlights) do
+		if not part.Parent or not shouldHighlight(part) then
+			removeHighlight(part)
+		else
+			-- keep adornee valid
+			if h.Adornee ~= part then
+				h.Adornee = part
+			end
+		end
+	end
+end)
+
+-- Toggle UI feedback
+local function setBubble(text: string)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "No-Clip ESP",
+			Text = text,
+			Duration = 2
+		})
+	end)
+end
+
+-- Toggle keybind
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == TOGGLE_KEY then
+		ENABLED = not ENABLED
+		if not ENABLED then
+			for part, _ in pairs(highlights) do
+				removeHighlight(part)
+			end
+			setBubble("Disabled")
+		else
+			initialScan()
+			setBubble("Enabled")
+		end
+	end
+end)
+
+-- Kickoff
+initialScan()
+setBubble("Enabled — press H to toggle")
