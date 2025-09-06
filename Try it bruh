@@ -5,6 +5,123 @@
   - Toggle with the H key
 ]]
 
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Disable Roblox default joystick
+pcall(function()
+	player.DevTouchMovementMode = Enum.DevTouchMovementMode.Scriptable
+end)
+
+-- GUI
+local playerGui = player:WaitForChild("PlayerGui")
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CustomControls"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+-- === Joystick Base ===
+local joyBase = Instance.new("Frame")
+joyBase.Size = UDim2.new(0, 120, 0, 120)
+joyBase.Position = UDim2.new(0.15, 0, 0.8, 0)
+joyBase.AnchorPoint = Vector2.new(0.5, 0.5)
+joyBase.BackgroundTransparency = 1
+joyBase.Parent = screenGui
+
+local joyCircle = Instance.new("ImageLabel")
+joyCircle.Size = UDim2.new(1, 0, 1, 0)
+joyCircle.BackgroundTransparency = 1
+joyCircle.Image = "rbxassetid://5108535322" -- round circle
+joyCircle.ImageTransparency = 0.5
+joyCircle.Parent = joyBase
+
+-- === Joystick Knob ===
+local knob = Instance.new("ImageLabel")
+knob.Size = UDim2.new(0.5, 0, 0.5, 0)
+knob.Position = UDim2.new(0.5, 0, 0.5, 0)
+knob.AnchorPoint = Vector2.new(0.5, 0.5)
+knob.BackgroundTransparency = 1
+knob.Image = "rbxassetid://5108535322"
+knob.ImageColor3 = Color3.fromRGB(200, 200, 200)
+knob.ImageTransparency = 0.1
+knob.Parent = joyBase
+
+-- === Jump Button ===
+local jumpButton = Instance.new("ImageButton")
+jumpButton.Size = UDim2.new(0, 100, 0, 100)
+jumpButton.Position = UDim2.new(0.85, 0, 0.75, 0)
+jumpButton.AnchorPoint = Vector2.new(0.5, 0.5)
+jumpButton.BackgroundTransparency = 1
+jumpButton.Image = "rbxassetid://5108535322"
+jumpButton.ImageTransparency = 0.3
+jumpButton.Parent = screenGui
+
+local jumpLabel = Instance.new("TextLabel")
+jumpLabel.Size = UDim2.new(1, 0, 1, 0)
+jumpLabel.BackgroundTransparency = 1
+jumpLabel.Text = "Jump"
+jumpLabel.Font = Enum.Font.SourceSansBold
+jumpLabel.TextSize = 24
+jumpLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+jumpLabel.Parent = jumpButton
+
+-- === Movement Vars ===
+local dragging = false
+local startPos
+local moveVector = Vector3.new(0, 0, 0)
+
+-- Joystick Input
+joyBase.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		startPos = input.Position
+	end
+end)
+
+joyBase.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+		moveVector = Vector3.new(0, 0, 0)
+		knob.Position = UDim2.new(0.5, 0, 0.5, 0) -- reset
+	end
+end)
+
+UserInputService.TouchMoved:Connect(function(input)
+	if dragging then
+		local delta = Vector2.new(input.Position.X - startPos.X, input.Position.Y - startPos.Y)
+		local maxDist = 40
+		local dist = math.min(delta.Magnitude, maxDist)
+		local dir = delta.Magnitude > 0 and delta.Unit or Vector2.new()
+		knob.Position = UDim2.new(0.5, dir.X * dist, 0.5, dir.Y * dist)
+
+		-- Set movement vector (Z = forward, X = sideways)
+		moveVector = Vector3.new(dir.X, 0, dir.Y) * (dist / maxDist)
+	end
+end)
+
+-- Apply movement each frame
+RunService.RenderStepped:Connect(function()
+	if humanoid then
+		if moveVector.Magnitude > 0 then
+			humanoid:Move(moveVector, true)
+		else
+			humanoid:Move(Vector3.zero, true) -- stop when released
+		end
+	end
+end)
+
+-- Jump Button
+jumpButton.MouseButton1Down:Connect(function()
+	if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
 loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-Delta-keyboard-49109"))()
 
 local Players = game:GetService("Players")
